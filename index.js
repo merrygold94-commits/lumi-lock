@@ -1,5 +1,5 @@
 export function setup(ctx) {
-  const LOCKED_CHARACTERS = ["밀크"];
+  const LOCKED_CHARACTERS = ["ㅁ", "ㄱ"];
   const PASSCODE = "8514";
 
   let unlockedCharacter = null;
