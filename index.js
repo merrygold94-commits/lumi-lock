@@ -4,6 +4,14 @@ export function setup(ctx) {
 
   let unlockedCharacter = null;
   let currentDetectedLockedChar = null;
+  let enteredPin = "";
+
+  function updatePinDisplay(overlay) {
+    const inputEl = overlay.querySelector("#spindle-lock-pin-input");
+    if (inputEl) {
+      inputEl.value = enteredPin;
+    }
+  }
 
   function showLockOverlay(charName) {
     let overlay = document.getElementById("spindle-char-lock-overlay");
@@ -21,7 +29,7 @@ export function setup(ctx) {
       inset: "0",
       width: "100vw",
       height: "100vh",
-      backgroundColor: "rgba(15, 14, 20, 0.94)",
+      backgroundColor: "rgba(15, 14, 20, 0.96)",
       backdropFilter: "blur(24px)",
       WebkitBackdropFilter: "blur(24px)",
       zIndex: "2147483647",
@@ -34,43 +42,45 @@ export function setup(ctx) {
       padding: "20px",
       boxSizing: "border-box",
       wordBreak: "keep-all",
-      userSelect: "none"
+      userSelect: "none",
+      pointerEvents: "auto"
     });
 
     overlay.innerHTML = `
-      <div style="
+      <div id="spindle-lock-card" style="
         width: 100%;
-        max-width: 320px;
+        max-width: 310px;
         background: #1c1b24;
-        border: 1px solid rgba(168, 85, 247, 0.25);
+        border: 1px solid rgba(168, 85, 247, 0.3);
         border-radius: 18px;
-        padding: 28px 22px;
-        box-shadow: 0 20px 45px rgba(0, 0, 0, 0.65);
+        padding: 24px 20px;
+        box-shadow: 0 20px 45px rgba(0, 0, 0, 0.7);
         text-align: center;
+        pointer-events: auto;
       ">
         <div style="
-          width: 48px;
-          height: 48px;
-          margin: 0 auto 14px;
+          width: 44px;
+          height: 44px;
+          margin: 0 auto 12px;
           border-radius: 50%;
           background: rgba(168, 85, 247, 0.15);
           display: flex;
           align-items: center;
           justify-content: center;
-          font-size: 22px;
+          font-size: 20px;
         ">🔒</div>
 
         <div id="spindle-lock-target-name" style="
           font-size: 18px;
           font-weight: 700;
           color: #ffffff;
-          margin-bottom: 6px;
+          margin-bottom: 4px;
         ">${charName}</div>
 
         <div style="
           font-size: 13px;
           color: #9ca3af;
-          margin-bottom: 20px;
+          margin-bottom: 16px;
           line-height: 1.4;
         ">채팅방에 입장하려면 비밀번호를 입력하세요.</div>
 
@@ -87,13 +97,14 @@ export function setup(ctx) {
             background: #121118;
             border: 1px solid #374151;
             border-radius: 10px;
-            padding: 12px 14px;
-            font-size: 20px;
-            letter-spacing: 6px;
+            padding: 10px 14px;
+            font-size: 22px;
+            letter-spacing: 8px;
             text-align: center;
             color: #ffffff;
             outline: none;
-            margin-bottom: 10px;
+            margin-bottom: 8px;
+            pointer-events: auto;
           "
         />
 
@@ -101,8 +112,33 @@ export function setup(ctx) {
           min-height: 18px;
           font-size: 12px;
           color: #f87171;
-          margin-bottom: 14px;
+          margin-bottom: 12px;
         "></div>
+
+        <div id="spindle-lock-keypad" style="
+          display: grid;
+          grid-template-columns: repeat(3, 1fr);
+          gap: 8px;
+          margin-bottom: 12px;
+        ">
+          ${["1", "2", "3", "4", "5", "6", "7", "8", "9", "초기화", "0", "⌫"]
+            .map(
+              (key) => `
+            <button type="button" data-key="${key}" style="
+              padding: 12px 0;
+              border-radius: 10px;
+              border: 1px solid #2e2c3a;
+              background: #252330;
+              color: #f3f4f6;
+              font-size: ${key === "초기화" ? "13px" : "17px"};
+              font-weight: 600;
+              cursor: pointer;
+              touch-action: manipulation;
+            ">${key}</button>
+          `
+            )
+            .join("")}
+        </div>
 
         <div style="display: flex; gap: 8px;">
           <button id="spindle-lock-back-btn" type="button" style="
@@ -138,20 +174,55 @@ export function setup(ctx) {
     const errorEl = overlay.querySelector("#spindle-lock-error");
     const submitBtn = overlay.querySelector("#spindle-lock-submit-btn");
     const backBtn = overlay.querySelector("#spindle-lock-back-btn");
+    const keypadEl = overlay.querySelector("#spindle-lock-keypad");
+
+    // 루미버스 UI의 포커스 트랩/이벤트 가로채기 차단
+    ["focusin", "pointerdown", "mousedown", "touchstart", "keydown", "keyup"].forEach((evt) => {
+      overlay.addEventListener(evt, (e) => {
+        e.stopPropagation();
+      });
+    });
 
     const verifyPin = () => {
-      if (inputEl.value.trim() === PASSCODE) {
+      const currentVal = (inputEl.value || enteredPin).trim();
+      if (currentVal === PASSCODE) {
         unlockedCharacter = currentDetectedLockedChar;
+        enteredPin = "";
         inputEl.value = "";
         errorEl.textContent = "";
+        inputEl.style.borderColor = "#374151";
         overlay.style.display = "none";
       } else {
         errorEl.textContent = "비밀번호가 일치하지 않습니다.";
+        enteredPin = "";
         inputEl.value = "";
         inputEl.style.borderColor = "#ef4444";
-        inputEl.focus();
       }
     };
+
+    // 화면 터치 키패드 처리
+    keypadEl.addEventListener("click", (e) => {
+      const btn = e.target.closest("button[data-key]");
+      if (!btn) return;
+      const key = btn.getAttribute("data-key");
+
+      inputEl.style.borderColor = "#374151";
+      errorEl.textContent = "";
+
+      if (key === "초기화") {
+        enteredPin = "";
+      } else if (key === "⌫") {
+        enteredPin = enteredPin.slice(0, -1);
+      } else if (enteredPin.length < 8) {
+        enteredPin += key;
+      }
+
+      updatePinDisplay(overlay);
+
+      if (enteredPin.length === PASSCODE.length) {
+        verifyPin();
+      }
+    });
 
     submitBtn.addEventListener("click", verifyPin);
 
@@ -166,12 +237,14 @@ export function setup(ctx) {
     });
 
     inputEl.addEventListener("input", () => {
-      if (inputEl.value.length === PASSCODE.length) {
+      enteredPin = inputEl.value;
+      if (enteredPin.length === PASSCODE.length) {
         verifyPin();
       }
     });
 
     backBtn.addEventListener("click", () => {
+      enteredPin = "";
       inputEl.value = "";
       errorEl.textContent = "";
       if (window.history.length > 1) {
@@ -183,13 +256,18 @@ export function setup(ctx) {
       if (navBack) navBack.click();
     });
 
-    setTimeout(() => inputEl.focus(), 50);
+    setTimeout(() => {
+      try {
+        inputEl.focus({ preventScroll: true });
+      } catch (_) {}
+    }, 80);
   }
 
   function hideLockOverlay() {
     const overlay = document.getElementById("spindle-char-lock-overlay");
     if (overlay) {
       overlay.style.display = "none";
+      enteredPin = "";
       const inputEl = overlay.querySelector("#spindle-lock-pin-input");
       const errorEl = overlay.querySelector("#spindle-lock-error");
       if (inputEl) inputEl.value = "";
