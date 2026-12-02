@@ -1,17 +1,10 @@
-(function () {
-  "use strict";
-
-  // ==========================================
-  // [설정 영역] 잠글 캐릭터 이름과 PIN 번호
-  // ==========================================
-  const LOCKED_CHARACTERS = ["밀크"]; // 여러 명 잠글 경우 ["밀크", "다른캐릭터"] 형태로 추가
+export function setup(ctx) {
+  const LOCKED_CHARACTERS = ["밀크"];
   const PASSCODE = "8514";
 
-  // 현재 세션에서 잠금 해제된 캐릭터 기록 (다른 캐릭터로 나갔다 돌아오면 초기화됨)
   let unlockedCharacter = null;
   let currentDetectedLockedChar = null;
 
-  // 오버레이 DOM 생성 및 표시
   function showLockOverlay(charName) {
     let overlay = document.getElementById("spindle-char-lock-overlay");
     if (overlay) {
@@ -172,14 +165,12 @@
       }
     });
 
-    // 모바일에서 숫자 4자리 입력 즉시 자동 확인
     inputEl.addEventListener("input", () => {
       if (inputEl.value.length === PASSCODE.length) {
         verifyPin();
       }
     });
 
-    // 뒤로 버튼 클릭 시 메인/목록으로 이동 시도
     backBtn.addEventListener("click", () => {
       inputEl.value = "";
       errorEl.textContent = "";
@@ -206,7 +197,6 @@
     }
   }
 
-  // 현재 활성 채팅방의 캐릭터 이름 감지
   function detectActiveLockedCharacter() {
     const headerCandidates = document.querySelectorAll(
       "header h1, header h2, header h3, header span, header div, [class*='header' i] [class*='name' i], [class*='title' i]"
@@ -261,20 +251,12 @@
     debounceTimer = setTimeout(evaluateLockState, 120);
   });
 
-  function init() {
-    evaluateLockState();
-    observer.observe(document.body, {
-      childList: true,
-      subtree: true,
-      characterData: true
-    });
-    window.addEventListener("popstate", evaluateLockState);
-    window.addEventListener("hashchange", evaluateLockState);
-  }
-
-  if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", init);
-  } else {
-    init();
-  }
-})();
+  evaluateLockState();
+  observer.observe(document.body, {
+    childList: true,
+    subtree: true,
+    characterData: true
+  });
+  window.addEventListener("popstate", evaluateLockState);
+  window.addEventListener("hashchange", evaluateLockState);
+}
