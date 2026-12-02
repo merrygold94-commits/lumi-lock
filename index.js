@@ -1,10 +1,16 @@
 export function setup(ctx) {
+  // 잠글 캐릭터 이름을 쉼표로 구분해 입력 (한 글자도 가능)
   const LOCKED_CHARACTERS = ["ㅁ", "ㄱ"];
   const PASSCODE = "8514";
 
-  let unlockedCharacter = null;
+  // 잠금 해제된 캐릭터와 당시 URL을 함께 기록하여 불필요한 재잠금 방지
+  const unlockedSessions = new Map();
   let currentDetectedLockedChar = null;
   let enteredPin = "";
+
+  function getCurrentRouteKey() {
+    return window.location.pathname + window.location.hash;
+  }
 
   function updatePinDisplay(overlay) {
     const inputEl = overlay.querySelector("#spindle-lock-pin-input");
@@ -17,51 +23,58 @@ export function setup(ctx) {
     let overlay = document.getElementById("spindle-char-lock-overlay");
     if (overlay) {
       const titleEl = overlay.querySelector("#spindle-lock-target-name");
-      if (titleEl) titleEl.textContent = charName;
-      overlay.style.display = "flex";
+      if (titleEl && titleEl.textContent !== charName) {
+        titleEl.textContent = charName;
+      }
+      if (overlay.style.display !== "flex") {
+        overlay.style.display = "flex";
+      }
       return;
     }
 
     overlay = document.createElement("div");
     overlay.id = "spindle-char-lock-overlay";
-    Object.assign(overlay.style, {
-      position: "fixed",
-      inset: "0",
-      width: "100vw",
-      height: "100vh",
-      backgroundColor: "rgba(15, 14, 20, 0.96)",
-      backdropFilter: "blur(24px)",
-      WebkitBackdropFilter: "blur(24px)",
-      zIndex: "2147483647",
-      display: "flex",
-      flexDirection: "column",
-      alignItems: "center",
-      justifyContent: "center",
-      fontFamily: "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif",
-      color: "#f3f4f6",
-      padding: "20px",
-      boxSizing: "border-box",
-      wordBreak: "keep-all",
-      userSelect: "none",
-      pointerEvents: "auto"
-    });
+    overlay.setAttribute(
+      "style",
+      [
+        "position: fixed !important",
+        "inset: 0 !important",
+        "width: 100vw !important",
+        "height: 100vh !important",
+        "background-color: rgba(15, 14, 20, 0.97) !important",
+        "backdrop-filter: blur(24px) !important",
+        "-webkit-backdrop-filter: blur(24px) !important",
+        "z-index: 2147483647 !important",
+        "display: flex !important",
+        "flex-direction: column !important",
+        "align-items: center !important",
+        "justify-content: center !important",
+        "font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif !important",
+        "color: #f3f4f6 !important",
+        "padding: 20px !important",
+        "box-sizing: border-box !important",
+        "user-select: none !important",
+        "pointer-events: auto !important",
+        "touch-action: manipulation !important"
+      ].join(";")
+    );
 
     overlay.innerHTML = `
       <div id="spindle-lock-card" style="
         width: 100%;
         max-width: 310px;
         background: #1c1b24;
-        border: 1px solid rgba(168, 85, 247, 0.3);
+        border: 1px solid rgba(168, 85, 247, 0.35);
         border-radius: 18px;
-        padding: 24px 20px;
-        box-shadow: 0 20px 45px rgba(0, 0, 0, 0.7);
+        padding: 24px 20px 18px;
+        box-shadow: 0 20px 45px rgba(0, 0, 0, 0.75);
         text-align: center;
-        pointer-events: auto;
+        pointer-events: auto !important;
       ">
         <div style="
           width: 44px;
           height: 44px;
-          margin: 0 auto 12px;
+          margin: 0 auto 10px;
           border-radius: 50%;
           background: rgba(168, 85, 247, 0.15);
           display: flex;
@@ -80,17 +93,15 @@ export function setup(ctx) {
         <div style="
           font-size: 13px;
           color: #9ca3af;
-          margin-bottom: 16px;
+          margin-bottom: 14px;
           line-height: 1.4;
-        ">채팅방에 입장하려면 비밀번호를 입력하세요.</div>
+        ">비밀번호 4자리를 입력하세요</div>
 
         <input
           id="spindle-lock-pin-input"
           type="password"
-          inputmode="numeric"
-          maxlength="8"
+          readonly
           placeholder="••••"
-          autocomplete="off"
           style="
             width: 100%;
             box-sizing: border-box;
@@ -98,13 +109,13 @@ export function setup(ctx) {
             border: 1px solid #374151;
             border-radius: 10px;
             padding: 10px 14px;
-            font-size: 22px;
-            letter-spacing: 8px;
+            font-size: 24px;
+            letter-spacing: 10px;
             text-align: center;
             color: #ffffff;
             outline: none;
-            margin-bottom: 8px;
-            pointer-events: auto;
+            margin-bottom: 6px;
+            pointer-events: none;
           "
         />
 
@@ -112,7 +123,7 @@ export function setup(ctx) {
           min-height: 18px;
           font-size: 12px;
           color: #f87171;
-          margin-bottom: 12px;
+          margin-bottom: 10px;
         "></div>
 
         <div id="spindle-lock-keypad" style="
@@ -120,27 +131,30 @@ export function setup(ctx) {
           grid-template-columns: repeat(3, 1fr);
           gap: 8px;
           margin-bottom: 12px;
+          pointer-events: auto !important;
         ">
           ${["1", "2", "3", "4", "5", "6", "7", "8", "9", "초기화", "0", "⌫"]
             .map(
               (key) => `
             <button type="button" data-key="${key}" style="
-              padding: 12px 0;
+              padding: 14px 0;
               border-radius: 10px;
-              border: 1px solid #2e2c3a;
-              background: #252330;
-              color: #f3f4f6;
-              font-size: ${key === "초기화" ? "13px" : "17px"};
+              border: 1px solid #333042;
+              background: #262433;
+              color: #ffffff;
+              font-size: ${key === "초기화" ? "13px" : "18px"};
               font-weight: 600;
               cursor: pointer;
+              pointer-events: auto !important;
               touch-action: manipulation;
+              -webkit-tap-highlight-color: rgba(139, 92, 246, 0.35);
             ">${key}</button>
           `
             )
             .join("")}
         </div>
 
-        <div style="display: flex; gap: 8px;">
+        <div style="display: flex; gap: 8px; margin-bottom: 8px;">
           <button id="spindle-lock-back-btn" type="button" style="
             flex: 1;
             padding: 11px 0;
@@ -151,6 +165,7 @@ export function setup(ctx) {
             font-size: 14px;
             font-weight: 600;
             cursor: pointer;
+            pointer-events: auto !important;
           ">뒤로</button>
 
           <button id="spindle-lock-submit-btn" type="button" style="
@@ -163,12 +178,15 @@ export function setup(ctx) {
             font-size: 14px;
             font-weight: 600;
             cursor: pointer;
+            pointer-events: auto !important;
           ">잠금 해제</button>
         </div>
+
+        <div style="font-size: 10px; color: #4b5563;">PIN Lock v3</div>
       </div>
     `;
 
-    document.body.appendChild(overlay);
+    document.documentElement.appendChild(overlay);
 
     const inputEl = overlay.querySelector("#spindle-lock-pin-input");
     const errorEl = overlay.querySelector("#spindle-lock-error");
@@ -176,17 +194,11 @@ export function setup(ctx) {
     const backBtn = overlay.querySelector("#spindle-lock-back-btn");
     const keypadEl = overlay.querySelector("#spindle-lock-keypad");
 
-    // 루미버스 UI의 포커스 트랩/이벤트 가로채기 차단
-    ["focusin", "pointerdown", "mousedown", "touchstart", "keydown", "keyup"].forEach((evt) => {
-      overlay.addEventListener(evt, (e) => {
-        e.stopPropagation();
-      });
-    });
-
     const verifyPin = () => {
-      const currentVal = (inputEl.value || enteredPin).trim();
-      if (currentVal === PASSCODE) {
-        unlockedCharacter = currentDetectedLockedChar;
+      if (enteredPin === PASSCODE) {
+        if (currentDetectedLockedChar) {
+          unlockedSessions.set(currentDetectedLockedChar, getCurrentRouteKey());
+        }
         enteredPin = "";
         inputEl.value = "";
         errorEl.textContent = "";
@@ -200,12 +212,7 @@ export function setup(ctx) {
       }
     };
 
-    // 화면 터치 키패드 처리
-    keypadEl.addEventListener("click", (e) => {
-      const btn = e.target.closest("button[data-key]");
-      if (!btn) return;
-      const key = btn.getAttribute("data-key");
-
+    const handleKeyPress = (key) => {
       inputEl.style.borderColor = "#374151";
       errorEl.textContent = "";
 
@@ -220,30 +227,28 @@ export function setup(ctx) {
       updatePinDisplay(overlay);
 
       if (enteredPin.length === PASSCODE.length) {
-        verifyPin();
+        setTimeout(verifyPin, 60);
+      }
+    };
+
+    keypadEl.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const btn = e.target.closest("button[data-key]");
+      if (btn) {
+        handleKeyPress(btn.getAttribute("data-key"));
       }
     });
 
-    submitBtn.addEventListener("click", verifyPin);
-
-    inputEl.addEventListener("keydown", (e) => {
-      if (e.key === "Enter") {
-        e.preventDefault();
-        verifyPin();
-      } else {
-        inputEl.style.borderColor = "#374151";
-        errorEl.textContent = "";
-      }
+    submitBtn.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      verifyPin();
     });
 
-    inputEl.addEventListener("input", () => {
-      enteredPin = inputEl.value;
-      if (enteredPin.length === PASSCODE.length) {
-        verifyPin();
-      }
-    });
-
-    backBtn.addEventListener("click", () => {
+    backBtn.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
       enteredPin = "";
       inputEl.value = "";
       errorEl.textContent = "";
@@ -255,17 +260,11 @@ export function setup(ctx) {
       );
       if (navBack) navBack.click();
     });
-
-    setTimeout(() => {
-      try {
-        inputEl.focus({ preventScroll: true });
-      } catch (_) {}
-    }, 80);
   }
 
   function hideLockOverlay() {
     const overlay = document.getElementById("spindle-char-lock-overlay");
-    if (overlay) {
+    if (overlay && overlay.style.display !== "none") {
       overlay.style.display = "none";
       enteredPin = "";
       const inputEl = overlay.querySelector("#spindle-lock-pin-input");
@@ -276,16 +275,18 @@ export function setup(ctx) {
   }
 
   function detectActiveLockedCharacter() {
+    // 헤더 내 리프(자식 없는) 텍스트 노드만 정확히 검사하여 오탐 방지
     const headerCandidates = document.querySelectorAll(
       "header h1, header h2, header h3, header span, header div, [class*='header' i] [class*='name' i], [class*='title' i]"
     );
 
     for (const el of headerCandidates) {
       if (el.closest("#spindle-char-lock-overlay")) continue;
-      if (el.closest("textarea, input, [class*='message' i], [class*='chat-log' i]")) continue;
+      if (el.closest("textarea, input, button, [class*='message' i], [class*='chat-log' i]")) continue;
+      if (el.children.length > 0) continue;
 
       const text = (el.textContent || "").trim();
-      if (!text || text.length > 30) continue;
+      if (!text) continue;
 
       for (const target of LOCKED_CHARACTERS) {
         if (text === target) {
@@ -294,29 +295,29 @@ export function setup(ctx) {
       }
     }
 
-    const pageTitle = document.title || "";
-    for (const target of LOCKED_CHARACTERS) {
-      if (pageTitle.includes(target)) {
-        return target;
-      }
-    }
-
     return null;
   }
 
   function evaluateLockState() {
     const detected = detectActiveLockedCharacter();
+    const currentRoute = getCurrentRouteKey();
+
+    // 다른 라우트(목록이나 다른 캐릭터)로 이동했을 때만 기존 잠금 해제 기록 정리
+    for (const [charName, savedRoute] of unlockedSessions.entries()) {
+      if (savedRoute !== currentRoute) {
+        unlockedSessions.delete(charName);
+      }
+    }
 
     if (!detected) {
       currentDetectedLockedChar = null;
-      unlockedCharacter = null;
       hideLockOverlay();
       return;
     }
 
     currentDetectedLockedChar = detected;
 
-    if (unlockedCharacter === detected) {
+    if (unlockedSessions.get(detected) === currentRoute) {
       hideLockOverlay();
     } else {
       showLockOverlay(detected);
@@ -326,7 +327,7 @@ export function setup(ctx) {
   let debounceTimer = null;
   const observer = new MutationObserver(() => {
     clearTimeout(debounceTimer);
-    debounceTimer = setTimeout(evaluateLockState, 120);
+    debounceTimer = setTimeout(evaluateLockState, 150);
   });
 
   evaluateLockState();
