@@ -1,4 +1,5 @@
 {
+  "id": "character_chat_lock",
   "name": "Character Chat Lock",
   "version": "1.0.0",
   "description": "Locks specified character chat rooms behind a 4-digit PIN screen.",
