@@ -182,7 +182,6 @@ export function setup(ctx) {
       unlockedCharacter = null;
       hideLockOverlay();
 
-      // 1) 열려 있는 모달/시트의 닫기 버튼(✕) 또는 백드롭 클릭
       const dialogs = Array.from(document.querySelectorAll("[role='dialog'], [aria-modal='true']")).filter(
         (d) => !d.closest("#spindle-char-lock-overlay")
       );
@@ -199,10 +198,8 @@ export function setup(ctx) {
         }
       }
 
-      // 2) Escape 키로 모달/시트 닫기
       document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", bubbles: true }));
 
-      // 3) 채팅방 내부라면 상단 좌측 뒤로가기 버튼 클릭 (앱 연결화면 이탈 방지를 위해 history.back 사용 안 함)
       const navBack = document.querySelector(
         'header button, nav button, button[aria-label*="Back" i], button[aria-label*="뒤로" i], [data-testid="back-button"]'
       );
@@ -225,18 +222,15 @@ export function setup(ctx) {
     }
   }
 
-  // 홈 화면의 캐릭터 그리드 카드인지 판별 (홈 그리드 카드는 무시)
   function isHomeGridCard(el) {
-    // 홈 화면에는 상단에 "Lumiverse" 로고와 "최근 채팅 검색" 입력창이 보임
     const hasSearchInput = Boolean(document.querySelector('input[placeholder*="최근 채팅 검색"]'));
     if (!hasSearchInput) return false;
-    // 모달/드로어/다이얼로그([role="dialog"], fixed 오버레이) 안이 아니면 홈 그리드 카드임
     if (el.closest("[role='dialog'], [aria-modal='true']")) return false;
     let cur = el;
     while (cur && cur !== document.body) {
       const style = window.getComputedStyle(cur);
       if (style.position === "fixed" && parseInt(style.zIndex || "0", 10) >= 10) {
-        return false; // 띄워진 팝업/시트 내부
+        return false;
       }
       cur = cur.parentElement;
     }
@@ -244,7 +238,6 @@ export function setup(ctx) {
   }
 
   function detectActiveLockedCharacter() {
-    // 1. 캐릭터 클릭 시 띄워지는 채팅방 목록 모달/시트/팝업 내부 감지
     const allTexts = document.querySelectorAll("h1, h2, h3, h4, span, div, p");
     for (const el of allTexts) {
       if (el.closest("#spindle-char-lock-overlay")) continue;
@@ -252,19 +245,27 @@ export function setup(ctx) {
       if (el.children.length > 0) continue;
 
       const text = (el.textContent || "").trim();
-      if (!text || text.length > 30) continue;
-      if (!LOCKED_CHARACTERS.includes(text)) continue;
+      if (!text || text.length > 40) continue;
 
       const r = el.getBoundingClientRect();
       if (r.width <= 0 || r.height <= 0) continue;
 
-      // 홈 그리드 카드의 이름표는 제외하고, 열린 팝업/시트 또는 채팅방 헤더의 이름만 감지
-      if (!isHomeGridCard(el)) {
+      // 1) "채팅 이어하기 · 2번" 형태의 채팅방 목록 팝업 제목 감지
+      const resumeMatch = text.match(/^채팅\s*이어하기\s*[·•\-:|]\s*(.+)$/);
+      if (resumeMatch) {
+        const extractedName = resumeMatch[1].trim();
+        if (LOCKED_CHARACTERS.includes(extractedName)) {
+          return extractedName;
+        }
+      }
+
+      // 2) 채팅방 내부 상단 헤더의 단독 캐릭터 이름 감지 (홈 그리드 카드 제외)
+      if (LOCKED_CHARACTERS.includes(text) && !isHomeGridCard(el)) {
         return text;
       }
     }
 
-    // 2. 페이지 타이틀 감지
+    // 3) 페이지 타이틀 감지
     const pageTitle = document.title || "";
     for (const target of LOCKED_CHARACTERS) {
       if (pageTitle.includes(target)) {
@@ -297,7 +298,7 @@ export function setup(ctx) {
   let debounceTimer = null;
   const observer = new MutationObserver(() => {
     clearTimeout(debounceTimer);
-    debounceTimer = setTimeout(evaluateLockState, 40);
+    debounceTimer = setTimeout(evaluateLockState, 30);
   });
 
   evaluateLockState();
