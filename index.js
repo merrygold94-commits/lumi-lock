@@ -1,9 +1,16 @@
 export function setup(ctx) {
+  if (typeof window.__spindleCharLockCleanup === "function") {
+    try {
+      window.__spindleCharLockCleanup();
+    } catch (_) {}
+  }
+
   const LOCKED_CHARACTERS = ["1번", "2번"];
   const PASSCODE = "8514";
 
   let unlockedCharacter = null;
   let currentDetectedLockedChar = null;
+  let missingSince = 0;
 
   function showLockOverlay(charName) {
     let overlay = document.getElementById("spindle-char-lock-overlay");
@@ -146,6 +153,7 @@ export function setup(ctx) {
     const verifyPin = () => {
       if (inputEl.value.trim() === PASSCODE) {
         unlockedCharacter = currentDetectedLockedChar;
+        missingSince = 0;
         inputEl.value = "";
         errorEl.textContent = "";
         overlay.style.display = "none";
@@ -180,6 +188,7 @@ export function setup(ctx) {
       errorEl.textContent = "";
       currentDetectedLockedChar = null;
       unlockedCharacter = null;
+      missingSince = 0;
       hideLockOverlay();
 
       const dialogs = Array.from(document.querySelectorAll("[role='dialog'], [aria-modal='true']")).filter(
@@ -222,7 +231,6 @@ export function setup(ctx) {
     }
   }
 
-  // 홈 화면의 캐릭터 그리드 카드인지 판별 (배경에 깔린 홈 카드 오인식 방지)
   function isInsideHomeGrid() {
     return Boolean(document.querySelector('input[placeholder*="최근 채팅 검색"]'));
   }
@@ -230,7 +238,7 @@ export function setup(ctx) {
   function detectActiveLockedCharacter() {
     const allTexts = document.querySelectorAll("h1, h2, h3, h4, span, div, p");
 
-    // 1순위: "채팅 이어하기 · 2번" 형태의 채팅방 목록 팝업 제목만 우선 탐색 (홈 화면 배경 카드 무시)
+    // 1순위: "채팅 이어하기 · 2번" 형태의 채팅방 목록 팝업 제목 감지
     for (const el of allTexts) {
       if (el.closest("#spindle-char-lock-overlay")) continue;
       if (el.children.length > 0) continue;
@@ -249,7 +257,7 @@ export function setup(ctx) {
       }
     }
 
-    // 홈 화면("최근 채팅 검색" 입력창이 보이는 상태)에 있을 때는 팝업이 아니면 무조건 잠금 해제 상태 유지
+    // 홈 화면("최근 채팅 검색" 입력창만 있고 팝업은 없는 상태)
     if (isInsideHomeGrid()) {
       return null;
     }
@@ -286,12 +294,18 @@ export function setup(ctx) {
     const detected = detectActiveLockedCharacter();
 
     if (!detected) {
-      currentDetectedLockedChar = null;
-      unlockedCharacter = null;
+      // 화면 전환/리렌더링 순간(1.2초 이내)에는 잠금 해제 상태를 초기화하지 않고 유지
+      if (!missingSince) {
+        missingSince = Date.now();
+      } else if (Date.now() - missingSince > 1200) {
+        currentDetectedLockedChar = null;
+        unlockedCharacter = null;
+      }
       hideLockOverlay();
       return;
     }
 
+    missingSince = 0;
     currentDetectedLockedChar = detected;
 
     if (unlockedCharacter === detected) {
@@ -304,8 +318,10 @@ export function setup(ctx) {
   let debounceTimer = null;
   const observer = new MutationObserver(() => {
     clearTimeout(debounceTimer);
-    debounceTimer = setTimeout(evaluateLockState, 30);
+    debounceTimer = setTimeout(evaluateLockState, 40);
   });
+
+  const guardTimer = setInterval(evaluateLockState, 350);
 
   evaluateLockState();
   observer.observe(document.body, {
@@ -315,4 +331,13 @@ export function setup(ctx) {
   });
   window.addEventListener("popstate", evaluateLockState);
   window.addEventListener("hashchange", evaluateLockState);
+
+  window.__spindleCharLockCleanup = () => {
+    clearTimeout(debounceTimer);
+    clearInterval(guardTimer);
+    observer.disconnect();
+    window.removeEventListener("popstate", evaluateLockState);
+    window.removeEventListener("hashchange", evaluateLockState);
+    document.getElementById("spindle-char-lock-overlay")?.remove();
+  };
 }
