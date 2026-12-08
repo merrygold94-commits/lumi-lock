@@ -1,5 +1,5 @@
 export function setup(ctx) {
-  const LOCKED_CHARACTERS = ["1번","2번"];
+  const LOCKED_CHARACTERS = ["1번", "2번"];
   const PASSCODE = "8514";
 
   let unlockedCharacter = null;
@@ -21,7 +21,7 @@ export function setup(ctx) {
       inset: "0",
       width: "100vw",
       height: "100vh",
-      backgroundColor: "rgba(15, 14, 20, 0.94)",
+      backgroundColor: "rgba(15, 14, 20, 0.96)",
       backdropFilter: "blur(24px)",
       WebkitBackdropFilter: "blur(24px)",
       zIndex: "2147483647",
@@ -72,7 +72,7 @@ export function setup(ctx) {
           color: #9ca3af;
           margin-bottom: 20px;
           line-height: 1.4;
-        ">채팅방에 입장하려면 비밀번호를 입력하세요.</div>
+        ">채팅방 목록을 보려면 비밀번호를 입력하세요.</div>
 
         <input
           id="spindle-lock-pin-input"
@@ -174,6 +174,24 @@ export function setup(ctx) {
     backBtn.addEventListener("click", () => {
       inputEl.value = "";
       errorEl.textContent = "";
+      currentDetectedLockedChar = null;
+      unlockedCharacter = null;
+      hideLockOverlay();
+
+      // 채팅방 목록 모달/드로어가 열려 있으면 닫기 버튼 우선 클릭
+      const modalCloseBtn = document.querySelector(
+        '[role="dialog"] button[aria-label*="Close" i], [role="dialog"] button[aria-label*="닫기" i], [data-state="open"] button'
+      );
+      if (modalCloseBtn && !modalCloseBtn.closest("#spindle-char-lock-overlay")) {
+        const txt = (modalCloseBtn.textContent || "").trim();
+        if (txt === "" || txt === "✕" || txt === "×") {
+          modalCloseBtn.click();
+          return;
+        }
+      }
+
+      document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", bubbles: true }));
+
       if (window.history.length > 1) {
         window.history.back();
       }
@@ -198,6 +216,7 @@ export function setup(ctx) {
   }
 
   function detectActiveLockedCharacter() {
+    // 1. 채팅방 내부 상단 헤더 및 페이지 제목 감지
     const headerCandidates = document.querySelectorAll(
       "header h1, header h2, header h3, header span, header div, [class*='header' i] [class*='name' i], [class*='title' i]"
     );
@@ -216,6 +235,29 @@ export function setup(ctx) {
       }
     }
 
+    // 2. 캐릭터 클릭 시 열리는 채팅방 목록 모달/드로어/시트 감지
+    const modalCandidates = document.querySelectorAll(
+      "[role='dialog'] h1, [role='dialog'] h2, [role='dialog'] h3, [role='dialog'] span, [role='dialog'] div, [class*='modal' i] h2, [class*='modal' i] h3, [class*='drawer' i] h2, [class*='sheet' i] h2"
+    );
+
+    for (const el of modalCandidates) {
+      if (el.closest("#spindle-char-lock-overlay")) continue;
+      if (el.children.length > 0) continue;
+
+      const r = el.getBoundingClientRect();
+      if (r.width <= 0 || r.height <= 0) continue;
+
+      const text = (el.textContent || "").trim();
+      if (!text || text.length > 30) continue;
+
+      for (const target of LOCKED_CHARACTERS) {
+        if (text === target) {
+          return target;
+        }
+      }
+    }
+
+    // 3. 페이지 타이틀 감지
     const pageTitle = document.title || "";
     for (const target of LOCKED_CHARACTERS) {
       if (pageTitle.includes(target)) {
@@ -245,10 +287,35 @@ export function setup(ctx) {
     }
   }
 
+  // 캐릭터 목록에서 잠금 대상 카드를 누르는 즉시(목록 팝업이 뜨기 전) 선제 잠금
+  function handleCharacterCardTap(e) {
+    const target = e.target;
+    if (!target || target.closest("#spindle-char-lock-overlay")) return;
+    if (target.closest("textarea, input")) return;
+
+    let node = target;
+    for (let i = 0; i < 6 && node && node !== document.body; i++) {
+      // 카드 내부 텍스트 노드들 중 잠금 대상 이름과 정확히 일치하는 요소가 있는지 확인
+      const leaves = node.querySelectorAll("h1, h2, h3, h4, span, div, p");
+      for (const leaf of leaves) {
+        if (leaf.children.length > 0) continue;
+        const txt = (leaf.textContent || "").trim();
+        if (LOCKED_CHARACTERS.includes(txt)) {
+          if (unlockedCharacter !== txt) {
+            currentDetectedLockedChar = txt;
+            showLockOverlay(txt);
+          }
+          return;
+        }
+      }
+      node = node.parentElement;
+    }
+  }
+
   let debounceTimer = null;
   const observer = new MutationObserver(() => {
     clearTimeout(debounceTimer);
-    debounceTimer = setTimeout(evaluateLockState, 120);
+    debounceTimer = setTimeout(evaluateLockState, 60);
   });
 
   evaluateLockState();
@@ -257,6 +324,7 @@ export function setup(ctx) {
     subtree: true,
     characterData: true
   });
+  document.addEventListener("pointerdown", handleCharacterCardTap, true);
   window.addEventListener("popstate", evaluateLockState);
   window.addEventListener("hashchange", evaluateLockState);
 }
