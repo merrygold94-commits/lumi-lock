@@ -222,50 +222,56 @@ export function setup(ctx) {
     }
   }
 
-  function isHomeGridCard(el) {
-    const hasSearchInput = Boolean(document.querySelector('input[placeholder*="최근 채팅 검색"]'));
-    if (!hasSearchInput) return false;
-    if (el.closest("[role='dialog'], [aria-modal='true']")) return false;
-    let cur = el;
-    while (cur && cur !== document.body) {
-      const style = window.getComputedStyle(cur);
-      if (style.position === "fixed" && parseInt(style.zIndex || "0", 10) >= 10) {
-        return false;
-      }
-      cur = cur.parentElement;
-    }
-    return true;
+  // 홈 화면의 캐릭터 그리드 카드인지 판별 (배경에 깔린 홈 카드 오인식 방지)
+  function isInsideHomeGrid() {
+    return Boolean(document.querySelector('input[placeholder*="최근 채팅 검색"]'));
   }
 
   function detectActiveLockedCharacter() {
     const allTexts = document.querySelectorAll("h1, h2, h3, h4, span, div, p");
+
+    // 1순위: "채팅 이어하기 · 2번" 형태의 채팅방 목록 팝업 제목만 우선 탐색 (홈 화면 배경 카드 무시)
     for (const el of allTexts) {
       if (el.closest("#spindle-char-lock-overlay")) continue;
-      if (el.closest("textarea, input, [class*='message' i], [class*='chat-log' i]")) continue;
       if (el.children.length > 0) continue;
 
       const text = (el.textContent || "").trim();
       if (!text || text.length > 40) continue;
 
-      const r = el.getBoundingClientRect();
-      if (r.width <= 0 || r.height <= 0) continue;
-
-      // 1) "채팅 이어하기 · 2번" 형태의 채팅방 목록 팝업 제목 감지
       const resumeMatch = text.match(/^채팅\s*이어하기\s*[·•\-:|]\s*(.+)$/);
       if (resumeMatch) {
+        const r = el.getBoundingClientRect();
+        if (r.width <= 0 || r.height <= 0) continue;
         const extractedName = resumeMatch[1].trim();
         if (LOCKED_CHARACTERS.includes(extractedName)) {
           return extractedName;
         }
       }
+    }
 
-      // 2) 채팅방 내부 상단 헤더의 단독 캐릭터 이름 감지 (홈 그리드 카드 제외)
-      if (LOCKED_CHARACTERS.includes(text) && !isHomeGridCard(el)) {
+    // 홈 화면("최근 채팅 검색" 입력창이 보이는 상태)에 있을 때는 팝업이 아니면 무조건 잠금 해제 상태 유지
+    if (isInsideHomeGrid()) {
+      return null;
+    }
+
+    // 2순위: 채팅방 내부 상단 헤더의 단독 캐릭터 이름 감지
+    const headerCandidates = document.querySelectorAll(
+      "header h1, header h2, header h3, header span, header div, nav span, nav div"
+    );
+    for (const el of headerCandidates) {
+      if (el.closest("#spindle-char-lock-overlay")) continue;
+      if (el.children.length > 0) continue;
+
+      const r = el.getBoundingClientRect();
+      if (r.width <= 0 || r.height <= 0 || r.top > 60) continue;
+
+      const text = (el.textContent || "").trim();
+      if (LOCKED_CHARACTERS.includes(text)) {
         return text;
       }
     }
 
-    // 3) 페이지 타이틀 감지
+    // 3순위: 페이지 타이틀 감지
     const pageTitle = document.title || "";
     for (const target of LOCKED_CHARACTERS) {
       if (pageTitle.includes(target)) {
