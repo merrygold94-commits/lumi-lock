@@ -11,6 +11,10 @@ export function setup(ctx) {
       const titleEl = overlay.querySelector("#spindle-lock-target-name");
       if (titleEl) titleEl.textContent = charName;
       overlay.style.display = "flex";
+      const inputEl = overlay.querySelector("#spindle-lock-pin-input");
+      if (inputEl && document.activeElement !== inputEl) {
+        setTimeout(() => inputEl.focus(), 50);
+      }
       return;
     }
 
@@ -21,7 +25,7 @@ export function setup(ctx) {
       inset: "0",
       width: "100vw",
       height: "100vh",
-      backgroundColor: "rgba(15, 14, 20, 0.96)",
+      backgroundColor: "rgba(15, 14, 20, 0.97)",
       backdropFilter: "blur(24px)",
       WebkitBackdropFilter: "blur(24px)",
       zIndex: "2147483647",
@@ -178,27 +182,33 @@ export function setup(ctx) {
       unlockedCharacter = null;
       hideLockOverlay();
 
-      // 채팅방 목록 모달/드로어가 열려 있으면 닫기 버튼 우선 클릭
-      const modalCloseBtn = document.querySelector(
-        '[role="dialog"] button[aria-label*="Close" i], [role="dialog"] button[aria-label*="닫기" i], [data-state="open"] button'
+      // 1) 열려 있는 모달/시트의 닫기 버튼(✕) 또는 백드롭 클릭
+      const dialogs = Array.from(document.querySelectorAll("[role='dialog'], [aria-modal='true']")).filter(
+        (d) => !d.closest("#spindle-char-lock-overlay")
       );
-      if (modalCloseBtn && !modalCloseBtn.closest("#spindle-char-lock-overlay")) {
-        const txt = (modalCloseBtn.textContent || "").trim();
-        if (txt === "" || txt === "✕" || txt === "×") {
-          modalCloseBtn.click();
+      if (dialogs.length > 0) {
+        const topDialog = dialogs[dialogs.length - 1];
+        const closeBtn = Array.from(topDialog.querySelectorAll("button")).find((btn) => {
+          const t = (btn.textContent || "").trim();
+          const aria = (btn.getAttribute("aria-label") || "").toLowerCase();
+          return t === "✕" || t === "×" || aria.includes("close") || aria.includes("닫기") || btn.querySelector("svg");
+        });
+        if (closeBtn) {
+          closeBtn.click();
           return;
         }
       }
 
+      // 2) Escape 키로 모달/시트 닫기
       document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", bubbles: true }));
 
-      if (window.history.length > 1) {
-        window.history.back();
-      }
+      // 3) 채팅방 내부라면 상단 좌측 뒤로가기 버튼 클릭 (앱 연결화면 이탈 방지를 위해 history.back 사용 안 함)
       const navBack = document.querySelector(
-        'button[aria-label*="Back" i], button[aria-label*="뒤로" i], a[href="/"], [data-testid="back-button"]'
+        'header button, nav button, button[aria-label*="Back" i], button[aria-label*="뒤로" i], [data-testid="back-button"]'
       );
-      if (navBack) navBack.click();
+      if (navBack && !navBack.closest("#spindle-char-lock-overlay")) {
+        navBack.click();
+      }
     });
 
     setTimeout(() => inputEl.focus(), 50);
@@ -215,49 +225,46 @@ export function setup(ctx) {
     }
   }
 
-  function detectActiveLockedCharacter() {
-    // 1. 채팅방 내부 상단 헤더 및 페이지 제목 감지
-    const headerCandidates = document.querySelectorAll(
-      "header h1, header h2, header h3, header span, header div, [class*='header' i] [class*='name' i], [class*='title' i]"
-    );
+  // 홈 화면의 캐릭터 그리드 카드인지 판별 (홈 그리드 카드는 무시)
+  function isHomeGridCard(el) {
+    // 홈 화면에는 상단에 "Lumiverse" 로고와 "최근 채팅 검색" 입력창이 보임
+    const hasSearchInput = Boolean(document.querySelector('input[placeholder*="최근 채팅 검색"]'));
+    if (!hasSearchInput) return false;
+    // 모달/드로어/다이얼로그([role="dialog"], fixed 오버레이) 안이 아니면 홈 그리드 카드임
+    if (el.closest("[role='dialog'], [aria-modal='true']")) return false;
+    let cur = el;
+    while (cur && cur !== document.body) {
+      const style = window.getComputedStyle(cur);
+      if (style.position === "fixed" && parseInt(style.zIndex || "0", 10) >= 10) {
+        return false; // 띄워진 팝업/시트 내부
+      }
+      cur = cur.parentElement;
+    }
+    return true;
+  }
 
-    for (const el of headerCandidates) {
+  function detectActiveLockedCharacter() {
+    // 1. 캐릭터 클릭 시 띄워지는 채팅방 목록 모달/시트/팝업 내부 감지
+    const allTexts = document.querySelectorAll("h1, h2, h3, h4, span, div, p");
+    for (const el of allTexts) {
       if (el.closest("#spindle-char-lock-overlay")) continue;
       if (el.closest("textarea, input, [class*='message' i], [class*='chat-log' i]")) continue;
+      if (el.children.length > 0) continue;
 
       const text = (el.textContent || "").trim();
       if (!text || text.length > 30) continue;
-
-      for (const target of LOCKED_CHARACTERS) {
-        if (text === target) {
-          return target;
-        }
-      }
-    }
-
-    // 2. 캐릭터 클릭 시 열리는 채팅방 목록 모달/드로어/시트 감지
-    const modalCandidates = document.querySelectorAll(
-      "[role='dialog'] h1, [role='dialog'] h2, [role='dialog'] h3, [role='dialog'] span, [role='dialog'] div, [class*='modal' i] h2, [class*='modal' i] h3, [class*='drawer' i] h2, [class*='sheet' i] h2"
-    );
-
-    for (const el of modalCandidates) {
-      if (el.closest("#spindle-char-lock-overlay")) continue;
-      if (el.children.length > 0) continue;
+      if (!LOCKED_CHARACTERS.includes(text)) continue;
 
       const r = el.getBoundingClientRect();
       if (r.width <= 0 || r.height <= 0) continue;
 
-      const text = (el.textContent || "").trim();
-      if (!text || text.length > 30) continue;
-
-      for (const target of LOCKED_CHARACTERS) {
-        if (text === target) {
-          return target;
-        }
+      // 홈 그리드 카드의 이름표는 제외하고, 열린 팝업/시트 또는 채팅방 헤더의 이름만 감지
+      if (!isHomeGridCard(el)) {
+        return text;
       }
     }
 
-    // 3. 페이지 타이틀 감지
+    // 2. 페이지 타이틀 감지
     const pageTitle = document.title || "";
     for (const target of LOCKED_CHARACTERS) {
       if (pageTitle.includes(target)) {
@@ -287,35 +294,10 @@ export function setup(ctx) {
     }
   }
 
-  // 캐릭터 목록에서 잠금 대상 카드를 누르는 즉시(목록 팝업이 뜨기 전) 선제 잠금
-  function handleCharacterCardTap(e) {
-    const target = e.target;
-    if (!target || target.closest("#spindle-char-lock-overlay")) return;
-    if (target.closest("textarea, input")) return;
-
-    let node = target;
-    for (let i = 0; i < 6 && node && node !== document.body; i++) {
-      // 카드 내부 텍스트 노드들 중 잠금 대상 이름과 정확히 일치하는 요소가 있는지 확인
-      const leaves = node.querySelectorAll("h1, h2, h3, h4, span, div, p");
-      for (const leaf of leaves) {
-        if (leaf.children.length > 0) continue;
-        const txt = (leaf.textContent || "").trim();
-        if (LOCKED_CHARACTERS.includes(txt)) {
-          if (unlockedCharacter !== txt) {
-            currentDetectedLockedChar = txt;
-            showLockOverlay(txt);
-          }
-          return;
-        }
-      }
-      node = node.parentElement;
-    }
-  }
-
   let debounceTimer = null;
   const observer = new MutationObserver(() => {
     clearTimeout(debounceTimer);
-    debounceTimer = setTimeout(evaluateLockState, 60);
+    debounceTimer = setTimeout(evaluateLockState, 40);
   });
 
   evaluateLockState();
@@ -324,7 +306,6 @@ export function setup(ctx) {
     subtree: true,
     characterData: true
   });
-  document.addEventListener("pointerdown", handleCharacterCardTap, true);
   window.addEventListener("popstate", evaluateLockState);
   window.addEventListener("hashchange", evaluateLockState);
 }
